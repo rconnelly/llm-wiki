@@ -74,3 +74,33 @@ See `docs/guides/release.md`. Short version:
 2. `cargo doc --no-deps` zero warnings
 3. CHANGELOG `[Unreleased]` → `[x.y.z] — YYYY-MM-DD`
 4. Bump `Cargo.toml` version, commit, tag `vx.y.z`, push tag
+
+## Cursor Cloud specific instructions
+
+Single self-contained Rust binary `llm-wiki` (crate `llm-wiki-engine`) — no
+database, no Docker, no runtime service dependency. It exposes a CLI, an MCP server
+(stdio + Streamable HTTP), and an ACP server, all from the same binary.
+
+- **Toolchain**: `rust-toolchain.toml` pins Rust `1.95`; `rustup` auto-installs it on
+  first `cargo` invocation. `git` uses vendored libgit2, so no system git is needed by
+  the engine itself (the Python suite does shell out to `git`).
+- **`uv` on PATH**: the Python integration suite needs `uv`, installed to
+  `~/.local/bin`. That dir is not on PATH by default in non-login shells — run
+  `export PATH="$HOME/.local/bin:$PATH"` (or use its absolute path) before any
+  `make validate-py*` / `uv` command.
+- **Build / lint / test / run**: use the root `Makefile` and `tests-integration/Makefile`
+  (already documented above and in each Makefile). Debug binary lands at
+  `target/debug/llm-wiki`.
+- **Python integration suite is SLOW** (~15 min total; the `mcp/` suite alone is
+  ~7.5 min) because every test spawns the compiled binary and does real git commits.
+  It is not hung — `make validate-py` pipes through `tail`, so no per-test output shows
+  until the run finishes; run `make validate-py-engine` / `-mcp` / `-acp` individually
+  for live progress.
+- **Pre-existing ruff findings**: `uv run ruff check .` in `tests-integration/` reports
+  3 `E741` (ambiguous name `l`) errors in `mcp/test_graph.py`. These exist on `main` and
+  are unrelated to environment setup.
+- **Running a wiki**: most CLI/MCP commands need a registered space. Point config
+  somewhere writable with `LLM_WIKI_CONFIG=/path/config.toml`, then
+  `llm-wiki spaces create <dir> --name <name> --set-default`. Start the HTTP MCP server
+  with `llm-wiki serve --http :18765` (Streamable HTTP mounted at `/mcp`; the MCP
+  handshake requires header `Accept: application/json, text/event-stream`).
