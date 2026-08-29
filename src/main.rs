@@ -616,6 +616,7 @@ fn main() -> Result<()> {
             http,
             acp,
             watch,
+            metrics,
             dry_run,
         } => {
             if dry_run {
@@ -629,6 +630,9 @@ fn main() -> Result<()> {
                 if watch {
                     transports.push("watch".to_string());
                 }
+                if metrics.is_some() {
+                    transports.push("metrics".to_string());
+                }
                 println!("Would start: [{}]", transports.join("] ["));
                 return Ok(());
             }
@@ -636,12 +640,19 @@ fn main() -> Result<()> {
             let http_port = http
                 .and_then(|opt| opt.and_then(|s| s.trim_start_matches(':').parse::<u16>().ok()));
 
+            let metrics_enabled = metrics.is_some();
+            let metrics_port = metrics
+                .flatten()
+                .and_then(|s| s.trim_start_matches(':').parse::<u16>().ok());
+
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(llm_wiki_engine::server::serve(
                 &config_path,
                 http_port,
                 acp,
                 watch,
+                metrics_enabled,
+                metrics_port,
             ))?;
         }
 

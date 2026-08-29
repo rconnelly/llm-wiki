@@ -35,6 +35,7 @@ llm-wiki serve
           [--http [:<port>]]         # enable HTTP (default port: from config)
           [--acp]                   # enable ACP
           [--watch]                 # enable filesystem watcher
+          [--metrics [:<port>]]      # enable Prometheus /metrics (default port: 9464)
 ```
 
 ### Examples
@@ -193,6 +194,30 @@ reference.
 - Frontmatter field values
 - Config file contents (may contain paths)
 - Search queries (debug level only)
+
+
+## Metrics
+
+Optional Prometheus metrics, **off by default**. Enable per-invocation with
+`--metrics [:<port>]` or globally with `serve.metrics = true`. When enabled, the
+server exposes an OpenMetrics-compatible `/metrics` endpoint on a dedicated port
+(`serve.metrics_port`, default `9464`), independent of the HTTP MCP transport —
+so metrics work even for stdio-only servers.
+
+```bash
+llm-wiki serve --metrics             # stdio + metrics on :9464
+llm-wiki serve --http --metrics :9500  # HTTP MCP + metrics on :9500
+```
+
+| Metric | Type | Labels | Meaning |
+| ------ | ---- | ------ | ------- |
+| `wiki_tool_calls_total` | counter | `tool`, `outcome` (`ok`/`error`/`panic`) | MCP tool calls dispatched |
+| `wiki_tool_call_duration_seconds` | histogram | `tool` | Tool handler latency |
+| `wiki_mounted_wikis` | gauge | — | Wiki spaces currently mounted (refreshed on heartbeat) |
+
+Metrics are recorded at the MCP dispatch chokepoint, so they cover the
+long-running server. The short-lived CLI path does not record (and stays
+allocation-free) because no recorder is installed there.
 
 
 ## Guarantees

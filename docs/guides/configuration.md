@@ -257,6 +257,27 @@ llm-wiki config set serve.mcp_max_param_len 16384 --global
 
 This is a global-only key — it applies to the server process, not per-wiki.
 
+### Enable Prometheus metrics
+
+Metrics are opt-in. Turn them on for `llm-wiki serve` and (optionally)
+change the port from the `9464` default:
+
+```bash
+llm-wiki config set serve.metrics true --global
+llm-wiki config set serve.metrics_port 9500 --global
+```
+
+Or enable per-invocation without touching config:
+
+```bash
+llm-wiki serve --metrics          # /metrics on :9464
+llm-wiki serve --metrics :9500    # /metrics on :9500
+```
+
+Both keys are global-only — they apply to the server process, not
+per-wiki. See [server.md](../specifications/engine/server.md#metrics) for
+the exported metric names.
+
 ### Configure logging
 
 For debugging `llm-wiki serve`:

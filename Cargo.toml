@@ -81,6 +81,10 @@ tokio-util = { version = "0.7", features = ["compat"] }
 notify = "8"
 tempfile = "3"
 
+# Metrics (opt-in Prometheus exporter)
+metrics = "0.24"
+metrics-exporter-prometheus = { version = "0.18", default-features = false }
+
 [dev-dependencies]
 tracing-test  = "0.2"
 
