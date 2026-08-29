@@ -42,6 +42,8 @@ pub mod links;
 pub mod markdown;
 /// MCP server and tool handlers.
 pub mod mcp;
+/// Opt-in Prometheus metrics recorder and exposition helpers.
+pub mod metrics;
 /// High-level operations called by CLI and server handlers.
 pub mod ops;
 /// Filesystem path helpers shared across the engine.

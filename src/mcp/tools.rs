@@ -118,7 +118,7 @@ pub fn tool_list() -> Vec<Tool> {
                 "\"defaults.*\" (search_top_k, search_excerpt, search_sections, page_mode, list_page_size, output_format, facets_top_tags); ",
                 "\"index.*\" (auto_rebuild, auto_recovery, memory_budget_mb, tokenizer); ",
                 "\"graph.*\" (format, depth, output, snapshot, snapshot_keep, snapshot_format); ",
-                "\"serve.*\" (http, http_port, http_allowed_hosts, acp, acp_port). ",
+                "\"serve.*\" (http, http_port, http_allowed_hosts, acp, metrics, metrics_port). ",
                 "Omit --wiki to target the global config; pass --wiki <name> for per-wiki overrides."
             ),
             schema(
@@ -373,8 +373,10 @@ pub fn tool_list() -> Vec<Tool> {
 /// Dispatch a tool call by name to the appropriate handler, catching panics.
 pub fn call(server: &McpServer, name: &str, args: &Map<String, Value>) -> ToolResult {
     let _span = tracing::info_span!("tool_call", tool = name).entered();
+    let start = std::time::Instant::now();
     let max_len = server.engine().config.serve.mcp_max_param_len;
     if let Err(e) = check_param_lengths(args, max_len) {
+        crate::metrics::record_tool_call(name, "error", start.elapsed());
         return ToolResult {
             content: err_text(e),
             is_error: true,
@@ -409,7 +411,7 @@ pub fn call(server: &McpServer, name: &str, args: &Map<String, Value>) -> ToolRe
         "wiki_info" => handlers::handle_info(server, args),
         _ => Err(format!("unknown tool: {name}")),
     }));
-    match result {
+    let (tool_result, outcome) = match result {
         Ok(Ok((content, notify_uris))) => {
             let notify_resources_changed = matches!(
                 name,
@@ -419,30 +421,41 @@ pub fn call(server: &McpServer, name: &str, args: &Map<String, Value>) -> ToolRe
                     | "wiki_spaces_set_default"
             );
             tracing::debug!(tool = name, "tool call ok");
-            ToolResult {
-                content,
-                is_error: false,
-                notify_uris,
-                notify_resources_changed,
-            }
+            (
+                ToolResult {
+                    content,
+                    is_error: false,
+                    notify_uris,
+                    notify_resources_changed,
+                },
+                "ok",
+            )
         }
         Ok(Err(msg)) => {
             tracing::warn!(tool = name, error = %msg, "tool call failed");
-            ToolResult {
-                content: err_text(msg),
-                is_error: true,
-                notify_uris: vec![],
-                notify_resources_changed: false,
-            }
+            (
+                ToolResult {
+                    content: err_text(msg),
+                    is_error: true,
+                    notify_uris: vec![],
+                    notify_resources_changed: false,
+                },
+                "error",
+            )
         }
         Err(_) => {
             tracing::error!(tool = name, "tool handler panicked");
-            ToolResult {
-                content: err_text("internal error: tool panicked".into()),
-                is_error: true,
-                notify_uris: vec![],
-                notify_resources_changed: false,
-            }
+            (
+                ToolResult {
+                    content: err_text("internal error: tool panicked".into()),
+                    is_error: true,
+                    notify_uris: vec![],
+                    notify_resources_changed: false,
+                },
+                "panic",
+            )
         }
-    }
+    };
+    crate::metrics::record_tool_call(name, outcome, start.elapsed());
+    tool_result
 }

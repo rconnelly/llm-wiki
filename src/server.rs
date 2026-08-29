@@ -92,6 +92,46 @@ async fn serve_http(
     unreachable!()
 }
 
+// ── serve_metrics ─────────────────────────────────────────────────────────────
+
+/// Serve the Prometheus `/metrics` endpoint on a dedicated port. Runs
+/// independently of the MCP transports so metrics work even for stdio-only servers.
+async fn serve_metrics(port: u16, cancel: CancellationToken) -> Result<()> {
+    let addr: SocketAddr = ([0, 0, 0, 0], port).into();
+    let router = axum::Router::new().route("/metrics", axum::routing::get(metrics_handler));
+
+    let listener = tokio::net::TcpListener::bind(addr)
+        .await
+        .map_err(|e| anyhow::anyhow!("metrics bind failed on {addr}: {e}"))?;
+    tracing::info!(%addr, "metrics endpoint listening at /metrics");
+    axum::serve(listener, router)
+        .with_graceful_shutdown(cancel.cancelled_owned())
+        .await
+        .map_err(|e| anyhow::anyhow!("metrics server error: {e}"))?;
+    Ok(())
+}
+
+/// Render the current metrics snapshot in Prometheus text exposition format.
+async fn metrics_handler() -> axum::response::Response {
+    use axum::response::IntoResponse;
+    match crate::metrics::render() {
+        Some(body) => (
+            axum::http::StatusCode::OK,
+            [(
+                axum::http::header::CONTENT_TYPE,
+                "text/plain; version=0.0.4",
+            )],
+            body,
+        )
+            .into_response(),
+        None => (
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            "metrics not enabled\n",
+        )
+            .into_response(),
+    }
+}
+
 // ── serve (orchestration) ─────────────────────────────────────────────────────
 
 /// Start the wiki server — spawns stdio, HTTP, ACP, and watcher transports as configured.
@@ -100,17 +140,21 @@ pub async fn serve(
     http_port: Option<u16>,
     acp: bool,
     watch: bool,
+    metrics_enabled: bool,
+    metrics_port: Option<u16>,
 ) -> Result<()> {
     // 1. Build WikiEngine
     let manager = Arc::new(WikiEngine::build(config_path)?);
 
-    let (wiki_count, serve_cfg, http_enabled, resolved_port) = {
+    let (wiki_count, serve_cfg, http_enabled, resolved_port, metrics_on, resolved_metrics_port) = {
         let engine = manager.state.read().map_err(|_| anyhow::anyhow!("lock"))?;
         let count = engine.spaces.len();
         let cfg = engine.config.serve.clone();
         let http = http_port.is_some() || cfg.http;
         let port = http_port.unwrap_or(cfg.http_port);
-        (count, cfg, http, port)
+        let metrics = metrics_enabled || cfg.metrics;
+        let metrics_port = metrics_port.unwrap_or(cfg.metrics_port);
+        (count, cfg, http, port, metrics, metrics_port)
     };
 
     // 2. Log startup summary
@@ -123,6 +167,9 @@ pub async fn serve(
     }
     if watch {
         transports.push("watch".to_string());
+    }
+    if metrics_on {
+        transports.push(format!("metrics :{resolved_metrics_port}"));
     }
     tracing::info!(
         wikis = wiki_count,
@@ -146,10 +193,23 @@ pub async fn serve(
     // 4. Build MCP server
     let mcp_server = McpServer::new(manager.clone());
 
+    // 4b. Metrics recorder + endpoint (opt-in)
+    if metrics_on {
+        crate::metrics::init()?;
+        crate::metrics::set_mounted_wikis(wiki_count);
+        let cancel_metrics = cancel.clone();
+        tokio::spawn(async move {
+            if let Err(e) = serve_metrics(resolved_metrics_port, cancel_metrics).await {
+                tracing::error!(error = %e, "metrics server error");
+            }
+        });
+    }
+
     // 5. Heartbeat task
     if serve_cfg.heartbeat_secs > 0 {
         let interval_secs = serve_cfg.heartbeat_secs;
         let cancel_hb = cancel.clone();
+        let hb_manager = manager.clone();
         tokio::spawn(async move {
             let mut interval =
                 tokio::time::interval(std::time::Duration::from_secs(interval_secs as u64));
@@ -157,6 +217,12 @@ pub async fn serve(
                 tokio::select! {
                     _ = interval.tick() => {
                         tracing::debug!("heartbeat");
+                        if metrics_on {
+                            if let Ok(engine) = hb_manager.state.read() {
+                                crate::metrics::set_mounted_wikis(engine.spaces.len());
+                            }
+                            crate::metrics::run_upkeep();
+                        }
                     }
                     _ = cancel_hb.cancelled() => {
                         break;

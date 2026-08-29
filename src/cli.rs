@@ -205,6 +205,9 @@ pub enum Commands {
         /// Enable filesystem watcher
         #[arg(long)]
         watch: bool,
+        /// Enable Prometheus metrics endpoint (optional port, e.g. :9464)
+        #[arg(long, value_name = "PORT")]
+        metrics: Option<Option<String>>,
         /// Print what would be started, no server
         #[arg(long)]
         dry_run: bool,
