@@ -1,7 +1,8 @@
 //! Opt-in Prometheus metrics.
 //!
-//! Metrics collection is entirely opt-in: unless [`init`] has installed the
-//! global recorder, every recording function here is a cheap no-op. This keeps
+//! Metrics collection is entirely opt-in: unless [`init()`](crate::metrics::init)
+//! has installed the global recorder, every recording function here is a cheap
+//! no-op. This keeps
 //! the short-lived CLI path allocation-free while letting the long-running
 //! `llm-wiki serve` process expose runtime metrics at `/metrics`.
 //!

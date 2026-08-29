@@ -94,6 +94,8 @@ max_restarts    = 10
 restart_backoff = 1
 heartbeat_secs  = 60
 acp_max_sessions = 20
+metrics         = false
+metrics_port    = 9464
 
 [logging]
 log_path      = "~/.llm-wiki/logs"
@@ -180,6 +182,8 @@ is rejected.
 | `serve.heartbeat_secs`  | `60`               | Heartbeat interval; `0` = disabled        |
 | `serve.acp_max_sessions` | `20`              | Max concurrent ACP sessions; `NewSession` returns an error when reached |
 | `serve.mcp_max_param_len` | `8192`           | Max byte length of any MCP tool string parameter; larger inputs are rejected with an error |
+| `serve.metrics`         | `false`            | Enable the Prometheus `/metrics` endpoint by default |
+| `serve.metrics_port`    | `9464`             | TCP port for the Prometheus `/metrics` endpoint |
 | `watch.debounce_ms`    | `500`              | Filesystem watcher debounce interval in ms |
 | `logging.log_path`      | `~/.llm-wiki/logs` | Log file directory; empty = stderr only   |
 | `logging.log_rotation`  | `daily`            | `daily`, `hourly`, `never`                |
